@@ -214,3 +214,57 @@ fn disabled_history_does_not_write_or_emit_and_unavailable_is_consumed() {
         unavailable_item
     ));
 }
+
+#[test]
+fn entry_operations_are_the_text_operations() {
+    use crate::clipboard_history::{entry_operation, entry_operations};
+    use lingopop_core::operation::AIOperation;
+    let ops: Vec<_> = entry_operations().collect();
+    assert_eq!(
+        ops,
+        [
+            AIOperation::Translate,
+            AIOperation::GrammarFix,
+            AIOperation::Rewrite,
+            AIOperation::Explain,
+            AIOperation::Magic,
+            AIOperation::CondensePrompt,
+        ]
+    );
+    assert_eq!(entry_operation("translate"), Some(AIOperation::Translate));
+    assert_eq!(entry_operation("screenTranslate"), None);
+    assert_eq!(entry_operation("nope"), None);
+}
+
+#[test]
+fn clip_op_ids_round_trip_and_reject_garbage() {
+    use crate::clipboard_history::{clip_op_id, parse_clip_op_id};
+    use lingopop_core::operation::AIOperation;
+    let id = uuid::Uuid::new_v4();
+    let menu_id = clip_op_id(AIOperation::GrammarFix, id);
+    assert_eq!(
+        menu_id,
+        format!("clipop:grammarFix:{}", id.to_string().to_uppercase())
+    );
+    assert_eq!(
+        parse_clip_op_id(&menu_id),
+        Some((AIOperation::GrammarFix, id))
+    );
+    assert_eq!(
+        parse_clip_op_id(&format!("clipop:screenTranslate:{id}")),
+        None
+    );
+    assert_eq!(parse_clip_op_id("clipop:translate:not-a-uuid"), None);
+    assert_eq!(parse_clip_op_id("clipop:translate"), None);
+    assert_eq!(parse_clip_op_id(&format!("clip:{id}")), None);
+}
+
+#[test]
+fn text_of_finds_an_entry_and_misses_a_removed_one() {
+    let (_dir, history) = rig();
+    history.observe(0, 1, "one".into()).unwrap();
+    let id = history.entries().unwrap()[0].id;
+    assert_eq!(history.text_of(id).as_deref(), Some("one"));
+    history.destructive(Some(id), || 1).unwrap();
+    assert_eq!(history.text_of(id), None);
+}
