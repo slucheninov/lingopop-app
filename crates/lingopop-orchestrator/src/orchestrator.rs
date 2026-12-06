@@ -147,6 +147,57 @@ impl Orchestrator {
         .await;
     }
 
+    /// Runs `operation` on `text` taken from a clipboard history entry instead of the selection:
+    /// no Accessibility request, keystroke, focus change or clipboard access. The popup opens at
+    /// the cursor and never offers Replace. Screen Translate needs an image and is ignored.
+    pub async fn trigger_on_text(&self, operation: AIOperation, text: String) {
+        if operation == AIOperation::ScreenTranslate {
+            self.log("trigger_on_text: unsupported operation");
+            return;
+        }
+        self.start(move |me, generation| async move {
+            me.entry_flow(operation, text, generation).await;
+        })
+        .await;
+    }
+
+    async fn entry_flow(&self, operation: AIOperation, text: String, generation: u64) {
+        {
+            let mut st = self.state();
+            if st.generation != generation {
+                return;
+            }
+            if let Some(session) = st.session.as_mut() {
+                session.image = None;
+            }
+        }
+        let monitors = self.deps().platform.monitors.clone();
+        let place = self
+            .deps()
+            .gate
+            .run(move || Ok((monitors.cursor_position().ok(), monitors.monitors().ok())))
+            .await;
+        {
+            let mut st = self.state();
+            if st.generation != generation {
+                return;
+            }
+            if let Ok((cursor, monitor_list)) = place {
+                if let Some(c) = cursor {
+                    st.cursor = c;
+                }
+                if let Some(m) = monitor_list {
+                    st.monitors = m;
+                }
+            }
+        }
+        self.log(&format!(
+            "clipboard entry: {} characters",
+            text.chars().count()
+        ));
+        self.run_text(generation, operation, text, None, true).await;
+    }
+
     /// The shell reports the measured LOGICAL popup size after layout. The orchestrator owns the
     /// geometry: the size is stored (so every later show and the dismiss rect use it), and a
     /// visible popup is re-placed with `popup_origin(size, last cursor, last monitors)`, which
@@ -696,9 +747,25 @@ impl Orchestrator {
             }
         };
 
+        self.log(&format!("capture: {} characters", text.chars().count()));
+        self.run_text(generation, operation, text, captured.target, false)
+            .await;
+    }
+
+    /// Runs a text operation on `text` that is already in hand: what follows the capture of a
+    /// selection, and the whole of an operation started on a clipboard history entry. With
+    /// `replace_disabled` the session never offers Replace (there is no window to paste into).
+    async fn run_text(
+        &self,
+        generation: u64,
+        operation: AIOperation,
+        text: String,
+        target_window: Option<WindowHandle>,
+        replace_disabled: bool,
+    ) {
+        let d = self.deps();
         let settings = d.config.settings();
         let chars = text.chars().count();
-        self.log(&format!("capture: {chars} characters"));
         if settings.max_input_chars > 0 && chars > settings.max_input_chars as usize {
             self.present_error(generation, max_input(chars, settings.max_input_chars));
             return;
@@ -723,11 +790,11 @@ impl Orchestrator {
                 last_result: None,
                 detected_source: detected_source.clone(),
                 target_language: target_language.clone(),
-                target_window: captured.target,
+                target_window,
                 primary,
                 image: None,
                 last_model: None,
-                replace_disabled: false,
+                replace_disabled,
             });
         }
         self.present(generation, &PopupViewModel::loading(operation, &text));
