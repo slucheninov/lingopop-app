@@ -675,3 +675,83 @@ async fn hotkey_trigger_never_consults_tracker() {
     assert!(r.fg.restored().is_empty());
     assert_eq!(result_text(&last_model(&r)), Some("TRANSLATED"));
 }
+
+fn show_replace(m: &PopupViewModel) -> bool {
+    match &m.phase {
+        PopupPhase::Result(v) => v.show_replace,
+        other => panic!("not a result: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn entry_text_runs_without_capture() {
+    let t = ok_transport();
+    let r = rig_with(t.clone(), RigOptions::default());
+    r.orch
+        .trigger_on_text(AIOperation::Translate, "Hello".into())
+        .await;
+    let calls = r.popup.calls();
+    let PopupCall::ShowAt(origin, loading) = &calls[0] else {
+        panic!("first call must be show_at: {calls:?}")
+    };
+    assert_eq!(
+        *origin,
+        popup_origin(INITIAL_POPUP_SIZE, CURSOR, &monitor_list())
+    );
+    assert_eq!(
+        *loading,
+        PopupViewModel::loading(AIOperation::Translate, "Hello")
+    );
+    let done = last_model(&r);
+    assert_eq!(result_text(&done), Some("TRANSLATED"));
+    assert!(!show_replace(&done), "Replace must be hidden");
+    assert!(r.keys.events().is_empty(), "no keystroke");
+    assert!(
+        r.clipboard.threads.lock().unwrap().is_empty(),
+        "no snapshot"
+    );
+    let history = r.persist.history();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].0.original, "Hello");
+    assert_eq!(t.requests().len(), 1);
+}
+
+#[tokio::test]
+async fn entry_text_rewrite_keeps_replace_hidden() {
+    let r = rig_with(ok_transport(), RigOptions::default());
+    r.orch
+        .trigger_on_text(AIOperation::GrammarFix, "Hello".into())
+        .await;
+    r.orch.rewrite().await;
+    let m = last_model(&r);
+    assert_eq!(result_text(&m), Some("TRANSLATED"));
+    assert!(!show_replace(&m));
+    r.orch.replace().await;
+    assert!(r.keys.pasted().is_empty(), "replace is a no-op");
+}
+
+#[tokio::test]
+async fn entry_text_over_max_input_shows_error() {
+    let t = ok_transport();
+    let r = rig_with(t.clone(), RigOptions::default());
+    r.config.update_settings(|s| s.max_input_chars = 5);
+    r.orch
+        .trigger_on_text(AIOperation::Translate, "0123456789".into())
+        .await;
+    assert_eq!(
+        last_model(&r),
+        PopupViewModel::error(max_input(10, 5), vec![], &[])
+    );
+    assert!(t.requests().is_empty());
+}
+
+#[tokio::test]
+async fn entry_text_ignores_screen_translate() {
+    let t = ok_transport();
+    let r = rig_with(t.clone(), RigOptions::default());
+    r.orch
+        .trigger_on_text(AIOperation::ScreenTranslate, "Hello".into())
+        .await;
+    assert!(r.popup.calls().is_empty());
+    assert!(t.requests().is_empty());
+}

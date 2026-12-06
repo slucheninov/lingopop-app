@@ -454,6 +454,7 @@ pub fn run() {
             permissions_cmds::permissions_open_settings,
             clipboard_history::clipboard_history_list,
             clipboard_history::clipboard_history_copy,
+            clipboard_history::clipboard_history_run,
             clipboard_history::clipboard_history_remove,
             clipboard_history::clipboard_history_clear,
             history_cmds::history_list,

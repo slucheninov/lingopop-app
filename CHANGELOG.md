@@ -6,6 +6,10 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/) a
 
 ## Unreleased
 
+### Added
+
+- Clipboard history entries can now be translated, grammar-fixed, rewritten, explained, run through Magic or condensed: each entry in the tray / menu-bar menu is a submenu with these actions, and the Clipboard History window offers them on right-click or the **…** button. The result opens in the usual popup (without Replace). Useful when a selection could not be read but was copied.
+
 ## [0.2.6] - 2026-11-28
 
 ### Changed

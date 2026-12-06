@@ -6,6 +6,7 @@ use crate::{
 use lingopop_core::{
     clipboard_history::{ClipboardHistoryEntry, ClipboardHistoryStore},
     i18n,
+    operation::AIOperation,
 };
 use lingopop_platform::clipboard_observer::native_clipboard_generation;
 use std::sync::{
@@ -261,6 +262,67 @@ pub async fn copy(state: &ShellState, id: Uuid) -> Result<(), String> {
     }
     history.changed();
     Ok(())
+}
+/// The operations a clipboard history entry offers: every text operation (Screen Translate
+/// needs an image).
+pub fn entry_operations() -> impl Iterator<Item = AIOperation> {
+    AIOperation::ALL
+        .into_iter()
+        .filter(|op| *op != AIOperation::ScreenTranslate)
+}
+/// A raw operation value an entry may run, `None` for an unknown value or Screen Translate.
+pub fn entry_operation(raw: &str) -> Option<AIOperation> {
+    AIOperation::from_raw_value(raw).filter(|op| *op != AIOperation::ScreenTranslate)
+}
+/// Tray menu id of `operation` on entry `id`: `clipop:<raw>:<UUID>`.
+pub fn clip_op_id(operation: AIOperation, id: Uuid) -> String {
+    format!(
+        "clipop:{}:{}",
+        operation.raw_value(),
+        id.to_string().to_uppercase()
+    )
+}
+/// Inverse of `clip_op_id`.
+pub fn parse_clip_op_id(menu_id: &str) -> Option<(AIOperation, Uuid)> {
+    let (raw, id) = menu_id.strip_prefix("clipop:")?.split_once(':')?;
+    Some((entry_operation(raw)?, Uuid::parse_str(id).ok()?))
+}
+impl ClipboardHistory {
+    /// The text of entry `id`, `None` when it is gone or the store is unreadable.
+    pub fn text_of(&self, id: Uuid) -> Option<String> {
+        self.entries()
+            .ok()?
+            .into_iter()
+            .find(|e| e.id == id)
+            .map(|e| e.text)
+    }
+}
+/// Starts `operation` on entry `id` (the popup shows the result). Returns once the run was
+/// started, not when it finished; an entry that is gone is an error and starts nothing.
+pub fn run(state: &ShellState, id: Uuid, operation: AIOperation) -> Result<(), String> {
+    let text = state
+        .stores
+        .clipboard
+        .text_of(id)
+        .ok_or_else(|| error(state))?;
+    let orchestrator = state.orchestrator.clone();
+    tauri::async_runtime::spawn(async move {
+        orchestrator.trigger_on_text(operation, text).await;
+    });
+    Ok(())
+}
+#[tauri::command]
+/// Runs a text operation on a clipboard history entry. The webview sends only the entry id and
+/// the raw operation value, never the text.
+pub async fn clipboard_history_run(
+    state: State<'_, ShellState>,
+    id: String,
+    operation: String,
+) -> Result<(), String> {
+    let id = parse_id(&state, &id)?;
+    let operation = entry_operation(&operation)
+        .ok_or_else(|| i18n::t(state.ui.language(), "Invalid operation.", &[]))?;
+    run(&state, id, operation)
 }
 #[tauri::command]
 /// Copies a requested history entry to the system clipboard.

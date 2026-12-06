@@ -306,6 +306,13 @@ impl TrayController {
                                 log::warn!("tray copy failed");
                             }
                         }
+                    } else if id.starts_with("clipop:") {
+                        let started = crate::clipboard_history::parse_clip_op_id(&id).is_some_and(
+                            |(op, id)| crate::clipboard_history::run(&state, id, op).is_ok(),
+                        );
+                        if !started {
+                            log::warn!("clipboard history run failed");
+                        }
                     } else if let Some(raw) = id.strip_prefix("clip:") {
                         if let Ok(id) = uuid::Uuid::parse_str(raw) {
                             if crate::clipboard_history::copy(&state, id).await.is_err() {
@@ -389,12 +396,27 @@ impl TrayController {
             add("clipboard-empty", &t("No clipboard entries yet."), false)?;
         }
         for entry in clips.iter().take(count) {
-            // Clipboard rows intentionally have no new accelerators or mnemonics.
-            add(
-                &format!("clip:{}", entry.id),
-                &menu_row_text(10, &entry.text, host),
+            // Each clip is a submenu: Copy, then every text operation on that clip. No
+            // accelerators or mnemonics: a hotkey acts on the selection, not on this entry.
+            let clip = Submenu::new(&self.app, menu_row_text(10, &entry.text, host), true)?;
+            clip.append(&MenuItem::with_id(
+                &self.app,
+                format!("clip:{}", entry.id),
+                menu_label(&t("Copy")),
                 true,
-            )?;
+                None::<&str>,
+            )?)?;
+            clip.append(&PredefinedMenuItem::separator(&self.app)?)?;
+            for op in crate::clipboard_history::entry_operations() {
+                clip.append(&MenuItem::with_id(
+                    &self.app,
+                    crate::clipboard_history::clip_op_id(op, entry.id),
+                    menu_label(&t(op.english_name())),
+                    true,
+                    None::<&str>,
+                )?)?;
+            }
+            menu.append(&clip)?;
         }
         // Its own group: the item reads like one more clip when it sits right under the rows.
         menu.append(&PredefinedMenuItem::separator(&self.app)?)?;
