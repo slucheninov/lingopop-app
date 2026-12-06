@@ -69,3 +69,41 @@ test('long multiline entries remain buttons and can be searched without truncati
   await fireEvent.input(screen.getByRole('textbox', { name: 'Search clipboard history' }), { target: { value: 'needle' } });
   expect(screen.getByRole('button', { name: long.text })).toBeTruthy();
 });
+
+const OPERATIONS = ['Translate', 'Fix grammar', 'Rewrite', 'Explain', 'Magic', 'Condense prompt'];
+test('right-click opens the entry menu without copying and runs an operation by id', async () => {
+  vi.mocked(invoke).mockImplementation(async command => (command === 'clipboard_history_list' ? [row] : undefined));
+  render(ClipboardHistory);
+  await fireEvent.contextMenu(await screen.findByRole('button', { name: row.text }));
+  const menu = screen.getByRole('menu');
+  const items = screen.getAllByRole('menuitem').map(item => item.textContent);
+  expect(items).toEqual(['Copy', ...OPERATIONS]);
+  expect(invoke).not.toHaveBeenCalledWith('clipboard_history_copy', expect.anything());
+  await fireEvent.click(screen.getByRole('menuitem', { name: 'Translate' }));
+  expect(invoke).toHaveBeenCalledWith('clipboard_history_run', { id: row.id, operation: 'translate' });
+  expect(menu.isConnected).toBe(false);
+});
+test('the more-actions button opens the same menu and Escape closes it', async () => {
+  vi.mocked(invoke).mockImplementation(async command => (command === 'clipboard_history_list' ? [row] : undefined));
+  render(ClipboardHistory);
+  const more = await screen.findByRole('button', { name: 'More actions' });
+  expect(more.getAttribute('aria-haspopup')).toBe('menu');
+  await fireEvent.click(more);
+  expect(more.getAttribute('aria-expanded')).toBe('true');
+  await fireEvent.click(screen.getByRole('menuitem', { name: 'Copy' }));
+  expect(invoke).toHaveBeenCalledWith('clipboard_history_copy', { id: row.id });
+  await fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  await fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'More actions' }));
+});
+test('a run that cannot start shows an error line', async () => {
+  vi.mocked(invoke).mockImplementation(async command => {
+    if (command === 'clipboard_history_list') return [row];
+    throw Error('gone');
+  });
+  render(ClipboardHistory);
+  await fireEvent.contextMenu(await screen.findByRole('button', { name: row.text }));
+  await fireEvent.click(screen.getByRole('menuitem', { name: 'Magic' }));
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe("Couldn't start the operation."));
+});
