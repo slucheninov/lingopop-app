@@ -19,7 +19,7 @@ tauri-build = { version = "=2.7.6", features = [] }
 
 [dependencies]
 crossbeam-channel = "0.5.17"
-tauri = { version = "=2.12.5", features = ["tray-icon", "image-png"] }
+tauri = { version = "=2.12.7", features = ["tray-icon", "image-png"] }
 tauri-plugin-single-instance = "=2.5.5"
 thiserror = "2"
 lingopop-core = { path = "../../crates/lingopop-core" }
