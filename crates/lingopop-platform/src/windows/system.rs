@@ -69,9 +69,7 @@ impl SystemInfo for WindowsSystem {
         // SAFETY: requests synchronization only; no borrowed pointers.
         let handle = match unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) } {
             Ok(h) => h,
-            Err(e) => {
-                return e.code() == windows::core::HRESULT::from_win32(ERROR_INVALID_PARAMETER.0)
-            }
+            Err(e) => return e.code() == ERROR_INVALID_PARAMETER.to_hresult(),
         };
         // SAFETY: handle is owned and valid until CloseHandle below; timeout is finite.
         let result = unsafe {
