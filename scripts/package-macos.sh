@@ -348,12 +348,12 @@ check_app() { # check_app <app> <where>
     || die "$where: executable deployment target is not $min_os"
   codesign --verify --strict --deep "$candidate" || die "$where: code signature does not verify"
   details=$(codesign -dv --verbose=2 "$candidate" 2>&1)
-  printf '%s\n' "$details" | grep -q -E '^CodeDirectory .*flags=0x[0-9a-f]+\([^)]*runtime' \
+  grep -q -E '^CodeDirectory .*flags=0x[0-9a-f]+\([^)]*runtime' <<<"$details" \
     || die "$where: the hardened runtime is not enabled"
   if [ "$mode" = adhoc ]; then
-    printf '%s\n' "$details" | grep -q -x 'Signature=adhoc' || die "$where: not ad-hoc signed"
+    grep -q -x 'Signature=adhoc' <<<"$details" || die "$where: not ad-hoc signed"
   elif [ "$mode" = selfsigned ]; then
-    if printf '%s\n' "$details" | grep -q -x 'Signature=adhoc'; then
+    if grep -q -x 'Signature=adhoc' <<<"$details"; then
       die "$where: signed ad hoc, not with the pinned certificate"
     fi
     requirement=$(codesign -d -r- "$candidate" 2>&1 | sed -n 's/^designated => //p')
@@ -362,8 +362,8 @@ check_app() { # check_app <app> <where>
     codesign --verify --strict --deep -R="$pinned_requirement" "$candidate" \
       || die "$where: does not satisfy the pinned designated requirement"
   else
-    printf '%s\n' "$details" | grep -q '^Authority=Developer ID Application' || die "$where: not signed with a Developer ID"
-    printf '%s\n' "$details" | grep -q -x "TeamIdentifier=$APPLE_TEAM_ID" || die "$where: unexpected team identifier"
+    grep -q '^Authority=Developer ID Application' <<<"$details" || die "$where: not signed with a Developer ID"
+    grep -q -x "TeamIdentifier=$APPLE_TEAM_ID" <<<"$details" || die "$where: unexpected team identifier"
     xcrun stapler validate -q "$candidate" || die "$where: notarization ticket is not stapled"
   fi
 }
@@ -374,15 +374,15 @@ assess() { # assess <where> <spctl args...>: the outcome must match the signing 
   local where=$1 result status=0
   shift
   result=$(spctl --assess -vvv "$@" 2>&1) || status=$?
-  if printf '%s\n' "$result" | grep -q 'override=security disabled'; then
+  if grep -q 'override=security disabled' <<<"$result"; then
     die "$where: Gatekeeper assessments are disabled on this machine (spctl reports override=security disabled), so the signing result cannot be checked; re-enable them with 'sudo spctl --global-enable' or use a machine with Gatekeeper on"
   fi
   if [ "$mode" = adhoc ] || [ "$mode" = selfsigned ]; then
     # Neither is notarized; the self-signed certificate is not trusted by Gatekeeper either.
-    if [ "$status" -eq 0 ] || ! printf '%s\n' "$result" | grep -q 'rejected'; then
+    if [ "$status" -eq 0 ] || ! grep -q 'rejected' <<<"$result"; then
       die "$where: Gatekeeper did not reject the $mode build as expected: $result"
     fi
-  elif [ "$status" -ne 0 ] || ! printf '%s\n' "$result" | grep -q 'source=Notarized Developer ID'; then
+  elif [ "$status" -ne 0 ] || ! grep -q 'source=Notarized Developer ID' <<<"$result"; then
     die "$where: Gatekeeper did not accept the notarized build: $result"
   fi
   echo "$where: spctl: $(printf '%s' "$result" | tr '\n' ' ')"
