@@ -305,7 +305,7 @@ PY
 }
 while IFS= read -r file; do
   named=0
-  if printf '%s' "$(basename "$file")" | grep -q -i -E 'release|packag|bundle|dist|dmg|notar|sign'; then
+  if grep -q -i -E 'release|packag|bundle|dist|dmg|notar|sign' <<<"$(basename "$file")"; then
     named=1
   fi
   hits=$(commands_with_all_features "$file" "$named")
