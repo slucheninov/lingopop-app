@@ -214,7 +214,17 @@ fn keygen(args: &[String]) -> Result<(), ToolError> {
             return Err(io_err(&public)(e));
         }
     };
-    if minisign::KeyPair::generate_and_write_encrypted_keypair(pk, sk, None, Some(pw)).is_err() {
+    // Ed25519, never minisign 0.11's SLH-DSA default: the shipped updaters verify
+    // Ed25519 only and refuse a `.minisig` over 4096 bytes (an SLH-DSA one is ~10 KiB).
+    if minisign::KeyPair::generate_and_write_encrypted_keypair(
+        minisign::KeyAlgorithm::Ed25519,
+        pk,
+        sk,
+        None,
+        Some(pw),
+    )
+    .is_err()
+    {
         let _ = fs::remove_file(&secret);
         let _ = fs::remove_file(&public);
         return Err(ToolError::Keygen);
